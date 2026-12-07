@@ -6,12 +6,12 @@ requirements extracted from its description.
 ## Why
 
 Job boards and aggregators keep expired postings listed for weeks after the
-role has closed, so a search result is often already dead.
+role has closed, so a search result is often no longer live.
 
 Greenhouse, Ashby and Lever each publish a JSON feed — the same one their
 customers' careers pages call. These feeds contain only currently-open
-postings; a role disappears from the feed when it closes. jobhunt reads these
-feeds directly and does not use aggregators.
+postings, and a role disappears from the feed when it closes. jobhunt reads
+these feeds directly and does not use aggregators.
 
 | Provider | Endpoint |
 |---|---|
@@ -34,53 +34,52 @@ See [DOCS.md](DOCS.md).
 
 ## What it does
 
-**Blocker scoring.** Each role carries a count of the things standing between
-you and it: years beyond your ceiling, a closed STEM degree list, a clearance
-you must already hold, a non-US location, a salary floor above $150k, or six or
-more deep-infrastructure technologies. Zero means apply, one means stretch, two
-or more means skip. Rows sort by blockers first.
+**Blocker scoring.** Each role carries a count of the requirements it states
+that you do not meet: years above the ceiling you set, a degree restricted to
+technical fields, a clearance you must already hold, a location outside the
+US, a salary floor above $150k, or six or more deep-infrastructure
+technologies. Rows sort by that count.
 
-Every blocker is something objective. Softer signals — "extensive experience",
-"proven track record" — are deliberately not counted, because they appear in
-junior postings too and blocked reachable roles. A hidden role is invisible; a
-bad one costs a glance.
+Only requirements that can be read directly off the posting are counted.
+Phrases like "extensive experience" and "proven track record" are not, because
+they appear in junior postings as often as senior ones.
 
-**Requirement extraction.** Each description is parsed for the minimum years of
-experience it asks for, what kind of degree it demands, and whether it mentions
-SQL, Python, Excel, a security clearance or a graduation-year requirement.
-Degrees are classified by field, because "Bachelor's degree" and "Bachelor's in
+**Requirement extraction.** Each description is parsed for the minimum years
+of experience it asks for, what kind of degree it requires, and whether it
+mentions SQL, Python, Excel, a security clearance or a graduation year.
+
+Degrees are classified by field, since "Bachelor's degree" and "Bachelor's in
 computer science, physics or an engineering discipline" are different
-requirements: `deg?` softened by "or equivalent", `any deg` for no named field,
-`quant` where the list includes business or economics, and `STEM` for a closed
-technical list. Rows sort by years ascending and are
-coloured by tier.
+requirements. The classes are `deg?` when softened by "or equivalent",
+`any deg` when no field is named, `quant` when the field list includes
+business or economics, and `STEM` when the list is closed to technical fields.
 
-**Incremental reporting.** State is kept in SQLite, split in two: `applications.db` holds what you saved
-and applied to and is never regenerated; `jobhunt.db` is a disposable cache of
-roles that a Refresh rebuilds. A run reports only postings that were not
-present in previous runs.
+**Incremental reporting.** A run reports only postings that were not present
+in previous runs. State is kept in two SQLite files. `applications.db` holds
+what you saved and applied to. `jobhunt.db` is a cache of scraped roles that a
+refresh rebuilds, and deleting it does not affect your applications.
 
 **Company discovery.** `discover` reads the monthly Hacker News "Who is
 hiring?" thread and the Remote OK feed, and takes ATS tokens from the job
-links in the text rather than guessing them. Pasting a job link into the UI
-adds that company to the watchlist.
+links found in the text rather than guessing them. Pasting a job link into the
+UI adds that company to the watchlist.
 
-**Application tracking.** **save** shortlists a role to come back to;
-**applied** records that you sent it. Shortlisted rows stay bright and survive
-"hide applied", and are excluded from the response rate so the denominator
-stays honest. Applications with no reply after 10 days get flagged.
+**Application tracking.** `save` shortlists a role to come back to. `applied`
+records that you sent it. Shortlisted roles are not counted in the response
+rate. Applications with no reply after 10 days are flagged.
 
 ## Configuring
 
 `companies.json` is the watchlist. 195 companies ship with it, each one probed
 against the live API before being added. Edit it directly, add companies from
-the UI, or run `fix` to re-probe every entry and repair it; companies migrate
-between providers and leave stale boards behind.
+the UI, or run `fix` to re-probe every entry and repair it. Companies migrate
+between providers and leave stale boards behind, so `fix` keeps a confirmed
+entry rather than replacing it with whichever provider answers first.
 
-Filters are at the top of `jobhunt.py`: `TITLE_PATTERNS` selects roles,
-`EXCLUDE_TITLE` and `EXCLUDE_DISCIPLINE` drop them, `LOCATION_OK` sets the
-geography. They are configured for operations, support and early-career roles
-in the US.
+Filters are at the top of `jobhunt.py`. `TITLE_PATTERNS` selects roles,
+`EXCLUDE_TITLE` and `EXCLUDE_DISCIPLINE` drop them, and `LOCATION_OK` sets the
+geography. They are written for operations, support and early-career roles in
+the US.
 
 ## Tests
 
@@ -90,7 +89,7 @@ pytest                          # same cases, plus more
 ```
 
 Covers requirement parsing, the three normalizers, lane assignment, the
-exclusion filters, and ATS token extraction.
+exclusion filters, location classification and ATS token extraction.
 
 ## Limitations
 
@@ -101,3 +100,5 @@ exclusion filters, and ATS token extraction.
   maintained. `discover` and the UI's add box exist for this.
 - Only Greenhouse, Ashby and Lever are supported. Workday and iCIMS, which
   most large banks and enterprises use, do not publish comparable feeds.
+- `LOCATION_OK` is written for US roles, so coverage of other countries is
+  incidental.

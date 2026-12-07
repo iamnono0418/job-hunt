@@ -98,10 +98,11 @@ Opening an older single-file database moves its applications into
 
 ## Fixing the company list
 
-`companies.json` has 153 companies, **every one probed against the live API**
-before being added, weighted toward mid-size and startups. A big company has more open roles but a tiny entry-level share and
-thousands of applicants; a 60-person fintech posts fewer roles, but a larger
-fraction are generalist and the pool is a fraction of the size.
+`companies.json` has 195 companies, every one probed against the live API
+before being added. The list is weighted toward mid-size companies and
+startups. A large company posts more roles overall but a smaller share of them
+are entry level, and the applicant pool is far bigger. A 60-person company
+posts fewer roles, more of which are generalist.
 
 Tokens are guesswork until proven, and companies migrate between providers
 (Kalshi moved Greenhouse → Ashby in 2026). Rather than maintain the list by
@@ -124,8 +125,7 @@ python3 jobhunt.py try plaid
 #   lever       no   (HTTP 404)
 ```
 
-Then edit that company's `ats` and `token` in `companies.json`. Expect to spend
-twenty minutes once, then never again.
+Then edit that company's `ats` and `token` in `companies.json`.
 
 To add a company, find its token from any job link on its careers page:
 `job-boards.greenhouse.io/<token>/jobs/123` → token is `<token>`.
@@ -160,8 +160,8 @@ Three ways to grow it, in order of effort:
 
 ## Growing the watchlist: `discover`
 
-The watchlist is a watchlist — a role at a company not in `companies.json` is
-invisible. `discover` closes that gap without scraping anything:
+A role at a company not listed in `companies.json` will not be seen.
+`discover` adds companies without scraping anything:
 
 ```bash
 python3 jobhunt.py discover            # show what it finds
@@ -261,22 +261,20 @@ softer preference. Years only register when an experience word sits nearby, so
 | D | Data / business / risk operations | Either |
 | E | Early career, new grad, rotational, analyst programs, internships | Either |
 
-Lane E matches on the *pipeline* rather than the function, because those
-postings gate on a graduation window instead of years of experience. The
-tradeoff is that it also surfaces early-career roles in unrelated fields —
-an "Early Career Electrical Engineer" will show up. Skip those; the lane is
-worth the noise because nothing else in the tool catches a graduate program.
+Lane E matches on the hiring pipeline rather than the function, because those
+postings gate on a graduation window instead of years of experience. It also
+surfaces early-career roles in unrelated fields, so an "Early Career
+Electrical Engineer" will appear. No other lane catches graduate programmes.
 
 ## Why the list looks senior-heavy
 
-Entry-level postings close in days; senior postings sit open for months. So
-the *stock* of currently-open roles is skewed senior no matter how good the
-filters are, while the *flow* is far more balanced.
+Entry-level postings close within days. Senior postings stay open for months.
+The set of currently-open roles is therefore skewed senior regardless of the
+filters, while the set of newly-posted roles is more balanced.
 
-That is what plain `fetch` is for — it reports only what appeared since the
-last run. Use `--all` once to see the backlog, then never again. Running daily
-also puts you in the first wave of applicants, which for entry-level roles is
-most of the odds.
+Plain `fetch` reports only what appeared since the last run. `--all` shows the
+accumulated backlog, which is useful once. Running daily also means applying
+in the first few days a role is open.
 
 Title patterns live in `TITLE_PATTERNS` at the top of `jobhunt.py`. Edit them
 freely — `selftest` will tell you if you break the matcher.
