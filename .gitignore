@@ -1,0 +1,12 @@
+# your applications and notes - never commit these
+applications.db
+# disposable cache of scraped roles
+jobhunt.db
+
+# generated reports
+reports/
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
