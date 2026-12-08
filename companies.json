@@ -1694,5 +1694,45 @@
     "lane": "D",
     "verified": true,
     "roles_at_add": 305
+  },
+  {
+    "name": "statestreet",
+    "ats": "workday",
+    "token": "statestreet/Global",
+    "lane": "A",
+    "verified": false,
+    "roles_at_add": 0
+  },
+  {
+    "name": "northerntrust",
+    "ats": "workday",
+    "token": "ntrs/northerntrust",
+    "lane": "A",
+    "verified": false,
+    "roles_at_add": 0
+  },
+  {
+    "name": "blackrock",
+    "ats": "workday",
+    "token": "blackrock/BlackRock_Professional",
+    "lane": "A",
+    "verified": false,
+    "roles_at_add": 0
+  },
+  {
+    "name": "fidelity",
+    "ats": "workday",
+    "token": "fmr/FidelityCareers",
+    "lane": "A",
+    "verified": false,
+    "roles_at_add": 0
+  },
+  {
+    "name": "usbank",
+    "ats": "workday",
+    "token": "usbank/US_Bank_Careers",
+    "lane": "D",
+    "verified": false,
+    "roles_at_add": 0
   }
 ]

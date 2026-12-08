@@ -169,6 +169,12 @@ tenant and a site rather than a company:
 
 A tenant not on the `wd1` host takes a third part: `theocc/careers/wd5`.
 
+Workday answers 429 under a fast loop, so requests are spaced and a 429 is
+retried with a widening wait rather than failing the board. A list entry gives
+a count rather than a place when a job is open in several cities ("4
+Locations"); the title alone decides whether to fetch that one, and the real
+location comes from the detail response.
+
 The pair cannot be guessed. Open the company's careers page, find the link to
 `<tenant>.<wd>.myworkdayjobs.com/en-US/<site>`, and check it:
 

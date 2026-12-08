@@ -378,6 +378,13 @@ NORMALIZERS = {
 WORKDAY_PAGE = 20          # the endpoint ignores anything larger
 WORKDAY_MAX_LIST = 600     # stop paging a very large board
 WORKDAY_MAX_DETAIL = 80    # stop fetching descriptions on one board per run
+WORKDAY_DELAY = 0.3        # Workday answers 429 under a fast loop
+WORKDAY_RETRIES = 3
+
+# A list entry gives a count instead of a place when a job is posted to
+# several: "4 Locations". The real places are only in the detail response, so
+# the location filter cannot run on it and the title has to decide alone.
+WORKDAY_MULTI_LOC = re.compile(r"^\s*\d+\s+locations?\s*$", re.I)
 
 # tenant/site, with an optional wd host number: "cmegroup/cme_careers/wd1"
 WORKDAY_TOKEN_RX = re.compile(r"^([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/(wd\d))?$")
@@ -397,22 +404,35 @@ def workday_base(token):
     return f"https://{tenant}.{wd}.myworkdayjobs.com", f"/wday/cxs/{tenant}/{site}", site
 
 
-def fetch_workday(company, token, keep=None, delay=0.0):
+def workday_get(url, body=None, delay=WORKDAY_DELAY):
+    """Workday rate-limits, so a 429 is retried rather than failing the board."""
+    wait = delay
+    for attempt in range(WORKDAY_RETRIES):
+        try:
+            return fetch_json(url, body=body)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == WORKDAY_RETRIES - 1:
+                raise
+            wait = max(wait, 1.0) * 2
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
+def fetch_workday(company, token, keep=None, delay=WORKDAY_DELAY):
     """Return normalized jobs. keep(title, location) decides which postings
     are worth a description request; without it, descriptions are skipped."""
     host, cxs, site = workday_base(token)
     postings, offset = [], 0
     while offset < WORKDAY_MAX_LIST:
-        page = fetch_json(f"{host}{cxs}/jobs",
-                          body={"appliedFacets": {}, "limit": WORKDAY_PAGE,
-                                "offset": offset, "searchText": ""})
+        page = workday_get(f"{host}{cxs}/jobs", delay=delay,
+                           body={"appliedFacets": {}, "limit": WORKDAY_PAGE,
+                                 "offset": offset, "searchText": ""})
         batch = page.get("jobPostings") or []
         postings.extend(batch)
         offset += len(batch)
         if not batch or offset >= (page.get("total") or 0):
             break
-        if delay:
-            time.sleep(delay)
+        time.sleep(delay)
 
     out, spent = [], 0
     for jp in postings:
@@ -421,19 +441,25 @@ def fetch_workday(company, token, keep=None, delay=0.0):
         path = jp.get("externalPath") or ""
         if not title or not path:
             continue
+        # With a count in place of a place, let the title decide on its own:
+        # dropping it here would hide every multi-city posting.
+        probe_loc = "" if WORKDAY_MULTI_LOC.match(loc) else loc
         desc = ""
-        if keep is not None and keep(title, loc) and spent < WORKDAY_MAX_DETAIL:
+        if keep is not None and keep(title, probe_loc) and spent < WORKDAY_MAX_DETAIL:
             spent += 1
             try:
-                info = (fetch_json(f"{host}{cxs}{path}") or {}).get("jobPostingInfo") or {}
+                info = (workday_get(f"{host}{cxs}{path}", delay=delay)
+                        or {}).get("jobPostingInfo") or {}
                 desc = detag(info.get("jobDescription") or "")[:40000]
+                real = (info.get("location") or "").strip()
+                if real and WORKDAY_MULTI_LOC.match(loc):
+                    loc = real
                 country = (info.get("country") or {}).get("descriptor") or ""
                 if country and country not in loc:
                     loc = f"{loc}, {country}".strip(", ")
             except Exception:
                 pass
-            if delay:
-                time.sleep(delay)
+            time.sleep(delay)
         out.append({
             "company": company,
             "ats": "workday",
@@ -457,9 +483,12 @@ def pull_board(company, ats, token, keep=None, delay=0.0):
 
 def reachable_title(title, location):
     """Used as fetch_workday's keep(): spend a request only on a title that
-    would survive the filters anyway."""
-    lane, _ = classify({"title": title, "location": location})
-    return lane is not None
+    would survive the filters anyway. An empty location means the provider has
+    not said yet, so only the title is judged and the location is checked
+    later, once the detail response has supplied it."""
+    if lane_of(title) is None:
+        return False
+    return not location or bool(LOCATION_OK.search(location))
 
 
 # --------------------------------------------------------------------------
@@ -773,27 +802,36 @@ def bar_label(years, degree):
     return " ".join(parts)
 
 
+def lane_of(title):
+    """The lane a title falls in, or None. Location is not considered, so this
+    can run before a provider has told us where the job is."""
+    if not title:
+        return None
+    if EXCLUDE_TITLE.search(title):
+        return None
+    if EXCLUDE_DISCIPLINE.search(title):
+        return None
+    if EXCLUDE_FUNCTION.search(title_head(title)):
+        return None
+    if EXCLUDE_SHIFT_WORK.search(title):
+        return None
+    if EXCLUDE_DEGREE_TITLE.search(title):
+        return None
+    for lane, rx in COMPILED.items():
+        if rx.search(title):
+            return lane
+    return None
+
+
 def classify(job):
     """Return (lane, junior_flag) or (None, _) if the job is not a match."""
     title = job["title"]
-    if not title:
-        return None, False
-    if EXCLUDE_TITLE.search(title):
-        return None, False
-    if EXCLUDE_DISCIPLINE.search(title):
-        return None, False
-    if EXCLUDE_FUNCTION.search(title_head(title)):
-        return None, False
-    if EXCLUDE_SHIFT_WORK.search(title):
-        return None, False
-    if EXCLUDE_DEGREE_TITLE.search(title):
+    lane = lane_of(title)
+    if lane is None:
         return None, False
     if not LOCATION_OK.search(job["location"] or ""):
         return None, False
-    for lane, rx in COMPILED.items():
-        if rx.search(title):
-            return lane, bool(JUNIOR_HINT.search(title))
-    return None, False
+    return lane, bool(JUNIOR_HINT.search(title))
 
 
 # --------------------------------------------------------------------------

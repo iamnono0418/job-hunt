@@ -6,6 +6,8 @@ dependencies at all.
 import os
 import sys
 
+import urllib.error
+
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -324,3 +326,43 @@ def test_workday_rows_carry_a_usable_url_and_country(monkeypatch):
 def test_workday_has_no_single_feed_url():
     with pytest.raises(ValueError):
         J.board_url("workday", "cmegroup/cme_careers")
+
+
+def test_a_location_count_does_not_hide_a_multi_city_posting(monkeypatch):
+    """A list entry can say "4 Locations" instead of naming one. Filtering on
+    that would drop every posting open in more than one city."""
+    seen = []
+
+    def fake(url, body=None):
+        if body is not None:
+            return {"total": 1, "jobPostings": [{
+                "title": "Trade Support Analyst",
+                "externalPath": "/job/x/role_1",
+                "locationsText": "4 Locations", "postedOn": "Posted Today"}]}
+        seen.append(url)
+        return {"jobPostingInfo": {
+            "jobDescription": "<p>SQL required.</p>",
+            "location": "New York, NY",
+            "country": {"descriptor": "United States of America"}}}
+
+    monkeypatch.setattr(J, "fetch_json", fake)
+    monkeypatch.setattr(J, "WORKDAY_DELAY", 0)
+    jobs = J.fetch_workday("x", "t/s", keep=J.reachable_title, delay=0)
+    assert len(seen) == 1, "the posting was dropped before its location was known"
+    assert "New York" in jobs[0]["location"]
+    assert J.classify(jobs[0])[0] is not None
+
+
+def test_workday_retries_a_rate_limit(monkeypatch):
+    tries = []
+
+    def fake(url, body=None):
+        tries.append(url)
+        if len(tries) < 3:
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        return {"total": 0, "jobPostings": []}
+
+    monkeypatch.setattr(J, "fetch_json", fake)
+    monkeypatch.setattr(J, "time", type("t", (), {"sleep": staticmethod(lambda _: None)}))
+    assert J.workday_get("u", body={}, delay=0) == {"total": 0, "jobPostings": []}
+    assert len(tries) == 3
