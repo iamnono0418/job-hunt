@@ -18,6 +18,18 @@ these feeds directly and does not use aggregators.
 | Greenhouse | `boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true` |
 | Ashby | `api.ashbyhq.com/posting-api/job-board/<token>` |
 | Lever | `api.lever.co/v0/postings/<token>?mode=json` |
+| Workday | `POST <tenant>.<wd>.myworkdayjobs.com/wday/cxs/<tenant>/<site>/jobs` |
+
+Workday works differently from the other three. There is no single feed: a POST
+returns twenty postings at a time with no description, and each description
+needs a second request. Titles are filtered first, so a description is fetched
+only for the postings that survive, and a board of 300 costs fifteen list
+requests and a few dozen detail requests rather than 300. A Workday token names
+a tenant and a site instead of a company, as in `cmegroup/cme_careers`, with an
+optional host number for tenants not on `wd1`.
+
+Workday matters because exchanges, clearing houses and brokers are mostly on it,
+and those are the employers that post trade support and settlement roles.
 
 ## Run it
 
@@ -98,7 +110,10 @@ exclusion filters, location classification and ATS token extraction.
 - A role at a company not listed in `companies.json` will not be seen. None of
   the three providers offers cross-company search, so the watchlist has to be
   maintained. `discover` and the UI's add box exist for this.
-- Only Greenhouse, Ashby and Lever are supported. Workday and iCIMS, which
-  most large banks and enterprises use, do not publish comparable feeds.
+- Greenhouse, Ashby, Lever and Workday are supported. iCIMS is not, and
+  publishes no comparable feed.
+- A Workday tenant and site cannot be guessed from a company name. Find them in
+  the link from the company's own careers page, then check the pair with
+  `try <tenant>/<site>`.
 - `LOCATION_OK` is written for US roles, so coverage of other countries is
   incidental.

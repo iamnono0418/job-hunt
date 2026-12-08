@@ -185,22 +185,24 @@ def test_blockers_stack_up():
 
 
 # --------------------------------------------------------------------------
-# A stated graduation window is a date you either fall inside or do not.
-# Being enrolled is a status, and a self-paced program satisfies it.
+# A graduation window is tagged, never blocked. A self-paced degree has no
+# fixed date, so the posting has to be read.
 # --------------------------------------------------------------------------
 
-@pytest.mark.parametrize("desc,blocks", [
+@pytest.mark.parametrize("desc,tag", [
     ("Pursuing a bachelor's with an expected graduation date between "
-     "December 2027 and June 2028.", True),
-    ("Undergraduate students graduating in 2027. SQL a plus.", True),
-    ("Open to the class of 2027.", True),
-    ("Must be currently enrolled in an accredited degree program.", False),
-    ("Must be pursuing a bachelor's degree. SQL a plus.", False),
-    ("Rising senior preferred.", False),
+     "December 2027 and June 2028.", "GRAD-WINDOW"),
+    ("Undergraduate students graduating in 2027. SQL a plus.", "GRAD-WINDOW"),
+    ("Open to the class of 2027.", "GRAD-WINDOW"),
+    ("Must be currently enrolled in an accredited degree program.", "enrolled"),
+    ("Must be pursuing a bachelor's degree. SQL a plus.", "enrolled"),
+    ("Rising senior preferred.", "enrolled"),
 ])
-def test_only_a_fixed_graduation_window_blocks(desc, blocks):
-    n, why = J.gates(desc, "New York, NY", *J.assess(desc))
-    assert ("fixed grad window" in why) is blocks
+def test_graduation_timing_is_tagged_not_blocked(desc, tag):
+    _, _, skills = J.assess(desc)
+    assert tag in skills
+    _, why = J.gates(desc, "New York, NY", *J.assess(desc))
+    assert "grad" not in why.lower()
 
 
 # --------------------------------------------------------------------------
@@ -241,3 +243,84 @@ def test_shift_work_wrong_function_and_higher_degrees_are_filtered(title):
 def test_a_segment_in_the_tail_does_not_filter_the_role(title):
     lane, _ = J.classify({"title": title, "location": "New York, NY"})
     assert lane is not None, f"{title!r} was filtered but is reachable"
+
+
+# --------------------------------------------------------------------------
+# Workday. The shapes below were captured from cmegroup/cme_careers on
+# 2026-12-08. The list endpoint returns twenty at a time with no description;
+# the description needs one request per posting.
+# --------------------------------------------------------------------------
+
+def _wd_stub(total=25, record=None):
+    """Stands in for fetch_json. Records every call so the test can assert how
+    many requests a board actually costs."""
+    def post(path, i):
+        return {"title": f"Trade Support Analyst {i}" if i % 2 == 0
+                         else f"Senior Propulsion Engineer {i}",
+                "externalPath": f"/job/Chicago---20-S-Wacker/role-{i}_{1000 + i}",
+                "locationsText": "Chicago - 20 S. Wacker",
+                "postedOn": "Posted Yesterday",
+                "bulletFields": []}
+
+    def fake(url, body=None):
+        if record is not None:
+            record.append((url, "POST" if body else "GET"))
+        if body is not None:
+            off, lim = body["offset"], body["limit"]
+            return {"total": total,
+                    "jobPostings": [post(url, i) for i in range(off, min(off + lim, total))]}
+        return {"jobPostingInfo": {
+            "jobDescription": "<p>2+ years of experience. SQL required.</p>",
+            "country": {"descriptor": "United States of America"},
+        }}
+    return fake
+
+
+@pytest.mark.parametrize("token,expected", [
+    ("cmegroup/cme_careers", ("cmegroup", "cme_careers", "wd1")),
+    ("cmegroup/cme_careers/wd5", ("cmegroup", "cme_careers", "wd5")),
+])
+def test_workday_token_names_a_tenant_and_site(token, expected):
+    assert J.workday_parts(token) == expected
+
+
+@pytest.mark.parametrize("token", ["cmegroup", "", "a/b/c/d", "a/b/xx1"])
+def test_a_bare_token_is_not_a_workday_token(token):
+    with pytest.raises(ValueError):
+        J.workday_parts(token)
+
+
+def test_workday_pages_until_the_total_is_reached(monkeypatch):
+    calls = []
+    monkeypatch.setattr(J, "fetch_json", _wd_stub(total=25, record=calls))
+    jobs = J.fetch_workday("cme", "cmegroup/cme_careers")
+    assert len(jobs) == 25
+    assert [m for _, m in calls] == ["POST", "POST"]   # 20 + 5, no detail calls
+    assert all(j["desc"] == "" for j in jobs)
+
+
+def test_workday_fetches_a_description_only_for_titles_that_survive(monkeypatch):
+    calls = []
+    monkeypatch.setattr(J, "fetch_json", _wd_stub(total=10, record=calls))
+    jobs = J.fetch_workday("cme", "cmegroup/cme_careers", keep=J.reachable_title)
+    gets = [u for u, m in calls if m == "GET"]
+    # half the stub titles are propulsion roles, which the filters drop
+    assert 0 < len(gets) < 10
+    with_desc = [j for j in jobs if j["desc"]]
+    assert all("Trade Support" in j["title"] for j in with_desc)
+    assert all("SQL" in j["desc"] for j in with_desc)
+
+
+def test_workday_rows_carry_a_usable_url_and_country(monkeypatch):
+    monkeypatch.setattr(J, "fetch_json", _wd_stub(total=2))
+    jobs = J.fetch_workday("cme", "cmegroup/cme_careers", keep=lambda t, l: True)
+    j = jobs[0]
+    assert j["ats"] == "workday"
+    assert j["url"].startswith("https://cmegroup.wd1.myworkdayjobs.com/en-US/cme_careers/job/")
+    assert "United States" in j["location"]
+    assert j["job_id"].startswith("wd:cmegroup/cme_careers:")
+
+
+def test_workday_has_no_single_feed_url():
+    with pytest.raises(ValueError):
+        J.board_url("workday", "cmegroup/cme_careers")

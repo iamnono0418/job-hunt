@@ -240,13 +240,19 @@ def ssl_context():
         return None
 
 
-def fetch_json(url):
+def fetch_json(url, body=None):
+    """GET, or POST when body is given. Workday's search endpoint needs POST."""
     ctx = ssl_context()
     if ctx is None:
         raise NoTrustStore(
             "no CA bundle: run `doctor` for the fix"
         )
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    headers = {"User-Agent": UA, "Accept": "application/json"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
     return json.loads(raw)
@@ -260,6 +266,8 @@ def board_url(ats, token):
         return f"https://api.ashbyhq.com/posting-api/job-board/{token}"
     if ats == "lever":
         return f"https://api.lever.co/v0/postings/{token}?mode=json"
+    if ats == "workday":
+        raise ValueError("workday has no single feed url; use fetch_workday")
     raise ValueError(f"unknown ats: {ats}")
 
 
@@ -356,6 +364,105 @@ NORMALIZERS = {
 
 
 # --------------------------------------------------------------------------
+# Workday. Exchanges, clearing houses and banks are mostly on Workday, and it
+# does not work like the other three. There is no single feed: a POST returns
+# twenty postings at a time with no description, and the description needs a
+# second request per posting. Verified against cmegroup/cme_careers on
+# 2026-12-08.
+#
+# To keep that affordable, titles are filtered first and a description is
+# fetched only for the ones that survive. A board of 400 postings usually
+# costs twenty list requests and a few dozen detail requests, not 400.
+# --------------------------------------------------------------------------
+
+WORKDAY_PAGE = 20          # the endpoint ignores anything larger
+WORKDAY_MAX_LIST = 600     # stop paging a very large board
+WORKDAY_MAX_DETAIL = 80    # stop fetching descriptions on one board per run
+
+# tenant/site, with an optional wd host number: "cmegroup/cme_careers/wd1"
+WORKDAY_TOKEN_RX = re.compile(r"^([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/(wd\d))?$")
+
+
+def workday_parts(token):
+    m = WORKDAY_TOKEN_RX.match((token or "").strip())
+    if not m:
+        raise ValueError(
+            f"workday token must be tenant/site or tenant/site/wdN, got {token!r}"
+        )
+    return m.group(1), m.group(2), m.group(3) or "wd1"
+
+
+def workday_base(token):
+    tenant, site, wd = workday_parts(token)
+    return f"https://{tenant}.{wd}.myworkdayjobs.com", f"/wday/cxs/{tenant}/{site}", site
+
+
+def fetch_workday(company, token, keep=None, delay=0.0):
+    """Return normalized jobs. keep(title, location) decides which postings
+    are worth a description request; without it, descriptions are skipped."""
+    host, cxs, site = workday_base(token)
+    postings, offset = [], 0
+    while offset < WORKDAY_MAX_LIST:
+        page = fetch_json(f"{host}{cxs}/jobs",
+                          body={"appliedFacets": {}, "limit": WORKDAY_PAGE,
+                                "offset": offset, "searchText": ""})
+        batch = page.get("jobPostings") or []
+        postings.extend(batch)
+        offset += len(batch)
+        if not batch or offset >= (page.get("total") or 0):
+            break
+        if delay:
+            time.sleep(delay)
+
+    out, spent = [], 0
+    for jp in postings:
+        title = (jp.get("title") or "").strip()
+        loc = (jp.get("locationsText") or "").strip()
+        path = jp.get("externalPath") or ""
+        if not title or not path:
+            continue
+        desc = ""
+        if keep is not None and keep(title, loc) and spent < WORKDAY_MAX_DETAIL:
+            spent += 1
+            try:
+                info = (fetch_json(f"{host}{cxs}{path}") or {}).get("jobPostingInfo") or {}
+                desc = detag(info.get("jobDescription") or "")[:40000]
+                country = (info.get("country") or {}).get("descriptor") or ""
+                if country and country not in loc:
+                    loc = f"{loc}, {country}".strip(", ")
+            except Exception:
+                pass
+            if delay:
+                time.sleep(delay)
+        out.append({
+            "company": company,
+            "ats": "workday",
+            "job_id": f"wd:{token}:{path}",
+            "title": title,
+            "location": loc,
+            "department": "",
+            "url": f"{host}/en-US/{site}{path}",
+            "updated": jp.get("postedOn") or "",
+            "desc": desc,
+        })
+    return out
+
+
+def pull_board(company, ats, token, keep=None, delay=0.0):
+    """One entry point for every provider, so callers do not branch on ats."""
+    if ats == "workday":
+        return fetch_workday(company, token, keep=keep, delay=delay)
+    return NORMALIZERS[ats](company, fetch_json(board_url(ats, token)))
+
+
+def reachable_title(title, location):
+    """Used as fetch_workday's keep(): spend a request only on a title that
+    would survive the filters anyway."""
+    lane, _ = classify({"title": title, "location": location})
+    return lane is not None
+
+
+# --------------------------------------------------------------------------
 # Matching
 # --------------------------------------------------------------------------
 
@@ -444,10 +551,11 @@ CLEARANCE_OBTAIN_RX = re.compile(
     re.I,
 )
 CLEARANCE_RX = re.compile(r"security clearance|\bts/sci\b|\bsecret\b.{0,20}clearance", re.I)
-# Campus pipelines gate on a graduation date rather than a credential. These
-# split the same way the clearance patterns do, because the two cases differ.
-# A stated graduation window is a date you either have or do not have. Being
-# enrolled is a status, and a self-paced program satisfies it.
+# Campus pipelines gate on a graduation date rather than a credential. Both
+# of these are tags only, never blockers. A self-paced degree has no fixed
+# graduation date, so a stated window may or may not rule you out, and the
+# only way to know is to read the posting. Blockers are for requirements that
+# can be checked without judgement.
 GRAD_WINDOW_RX = re.compile(
     r"graduat\w*\s+(?:between|in|by|no later than)\s+"
     r"(?:\w+\s+)?(?:20\d\d|[A-Z][a-z]+)|"
@@ -638,8 +746,6 @@ def gates(desc, location, years, degree, skills, max_years=1):
         reasons.append("STEM degree")
     if "CLEARANCE-HELD" in (skills or ""):
         reasons.append("needs held clearance")
-    if "GRAD-WINDOW" in (skills or ""):
-        reasons.append("fixed grad window")
 
     where = place(location, desc)
     if where == "intl":
@@ -931,9 +1037,9 @@ def cmd_fetch(args):
 
     for entry in companies:
         name, ats, token = entry["name"], entry["ats"], entry["token"]
-        url = board_url(ats, token)
         try:
-            payload = fetch_json(url)
+            jobs = pull_board(name, ats, token, keep=reachable_title,
+                              delay=getattr(args, "delay", 0.0) or 0.0)
         except urllib.error.HTTPError as e:
             failed.append((name, ats, f"HTTP {e.code}"))
             conn.execute("INSERT INTO runs (ran_at,company,ats,status,detail) VALUES (?,?,?,?,?)",
@@ -948,7 +1054,6 @@ def cmd_fetch(args):
             print(f"  {name:<22} {ats:<10} failed: {str(why)[:60]}")
             continue
 
-        jobs = NORMALIZERS[ats](name, payload)
         matched = 0
         for job in jobs:
             lane, junior = classify(job)
@@ -1017,16 +1122,16 @@ def _print_failures(failed):
 def cmd_try(args):
     """Find which ATS hosts a given token. Turns guessing into a 2-second check."""
     token = args.token
-    for ats in ("greenhouse", "ashby", "lever"):
-        url = board_url(ats, token)
+    providers = ("workday",) if "/" in token else ("greenhouse", "ashby", "lever")
+    for ats in providers:
         try:
-            payload = fetch_json(url)
+            jobs = pull_board(token, ats, token)
         except Exception as e:
             code = getattr(e, "code", type(e).__name__)
             print(f"  {ats:<11} no   ({code})")
             continue
-        jobs = NORMALIZERS[ats](token, payload)
-        print(f"  {ats:<11} YES  {len(jobs)} open roles   {url}")
+        where = "POST .../jobs" if ats == "workday" else board_url(ats, token)
+        print(f"  {ats:<11} YES  {len(jobs)} open roles   {where}")
         if jobs:
             for j in jobs[:5]:
                 print(f"               - {j['title']}  [{j['location']}]")
@@ -1175,12 +1280,15 @@ def cmd_fix(args):
         # has migrated often leaves a stale board behind on the old provider
         # that still serves old postings, so "first provider that answers"
         # would silently downgrade a correct entry.
-        for ats in [cur_ats] + [a for a in ("greenhouse", "ashby", "lever") if a != cur_ats]:
+        # A workday token names a tenant and site, so it cannot be tried
+        # against the other three, and their tokens cannot be tried on workday.
+        order = ["workday"] if "/" in token else (
+            [cur_ats] + [a for a in ("greenhouse", "ashby", "lever") if a != cur_ats])
+        for ats in order:
             try:
-                payload = fetch_json(board_url(ats, token))
+                n = len(pull_board(name, ats, token))
             except Exception:
                 continue
-            n = len(NORMALIZERS[ats](name, payload))
             counts[ats] = n
             if n > 0:
                 working = ats
@@ -1222,8 +1330,15 @@ def cmd_raw(args):
     if not entry:
         print(f"'{args.company}' not in companies.json")
         return
-    payload = fetch_json(board_url(entry["ats"], entry["token"]))
-    jobs = payload.get("jobs", payload) if isinstance(payload, dict) else payload
+    if entry["ats"] == "workday":
+        host, cxs, _ = workday_base(entry["token"])
+        payload = fetch_json(f"{host}{cxs}/jobs",
+                             body={"appliedFacets": {}, "limit": WORKDAY_PAGE,
+                                   "offset": 0, "searchText": ""})
+        jobs = payload.get("jobPostings") or []
+    else:
+        payload = fetch_json(board_url(entry["ats"], entry["token"]))
+        jobs = payload.get("jobs", payload) if isinstance(payload, dict) else payload
     print(json.dumps(jobs[0] if jobs else payload, indent=2)[:4000])
 
 

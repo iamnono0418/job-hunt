@@ -1662,5 +1662,37 @@
     "lane": "B",
     "verified": true,
     "roles_at_add": 1
+  },
+  {
+    "name": "cmegroup",
+    "ats": "workday",
+    "token": "cmegroup/cme_careers",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 67
+  },
+  {
+    "name": "cboe",
+    "ats": "workday",
+    "token": "cboe/External_Career_CBOE",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 95
+  },
+  {
+    "name": "theocc",
+    "ats": "workday",
+    "token": "theocc/careers/wd5",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 57
+  },
+  {
+    "name": "broadridge",
+    "ats": "workday",
+    "token": "broadridge/Careers/wd5",
+    "lane": "D",
+    "verified": true,
+    "roles_at_add": 305
   }
 ]

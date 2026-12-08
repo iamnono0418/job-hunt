@@ -158,6 +158,27 @@ Three ways to grow it, in order of effort:
   searching by *role* rather than by company. Paste any hit into the
   Companies tab.
 
+## Adding a Workday board
+
+Exchanges, clearing houses and brokers are mostly on Workday. Its token names a
+tenant and a site rather than a company:
+
+```json
+{"name": "cmegroup", "ats": "workday", "token": "cmegroup/cme_careers"}
+```
+
+A tenant not on the `wd1` host takes a third part: `theocc/careers/wd5`.
+
+The pair cannot be guessed. Open the company's careers page, find the link to
+`<tenant>.<wd>.myworkdayjobs.com/en-US/<site>`, and check it:
+
+```bash
+python3 jobhunt.py try cmegroup/cme_careers
+```
+
+A token containing a slash is only tried against Workday, and a token without
+one is never tried against it.
+
 ## Growing the watchlist: `discover`
 
 A role at a company not listed in `companies.json` will not be seen.
@@ -229,7 +250,7 @@ description rather than the title:
 | `quant` | a field list that includes business, finance, economics or "related field" |
 | `STEM` | a closed list of technical fields only — CS, data science, physics, maths, engineering |
 | `SQL` `Python` `Excel` | named in the posting |
-| `GRAD-WINDOW` | states a graduation window you must fall inside. Counts as a blocker |
+| `GRAD-WINDOW` | states a graduation window. A tag, not a blocker |
 | `enrolled` | requires current enrolment but names no window. Not a blocker |
 | `clearance-eligible` | must be *able to obtain* one — a US-person filter, not a blocker |
 | `CLEARANCE-HELD` | must already hold an active clearance — a blocker |
