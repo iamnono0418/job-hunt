@@ -158,8 +158,8 @@ def test_non_us_remote_is_a_blocker():
     "Extensive experience and proven expertise in data warehousing.",
 ])
 def test_seniority_wording_alone_never_blocks(desc):
-    """It appears throughout junior postings too, so it blocked reachable
-    roles. A hidden role is invisible; a bad one costs a glance."""
+    """These phrases appear in junior postings too, so gating on them
+    blocked reachable roles."""
     _, why = _g(desc, "New York, NY")
     assert "senior" not in why
 
@@ -182,3 +182,62 @@ def test_blockers_stack_up():
             "3+ years of experience. Currently holds an Active Secret Clearance.")
     n, why = _g(desc, "Costa Mesa, California")
     assert n >= 3, why
+
+
+# --------------------------------------------------------------------------
+# A stated graduation window is a date you either fall inside or do not.
+# Being enrolled is a status, and a self-paced program satisfies it.
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("desc,blocks", [
+    ("Pursuing a bachelor's with an expected graduation date between "
+     "December 2027 and June 2028.", True),
+    ("Undergraduate students graduating in 2027. SQL a plus.", True),
+    ("Open to the class of 2027.", True),
+    ("Must be currently enrolled in an accredited degree program.", False),
+    ("Must be pursuing a bachelor's degree. SQL a plus.", False),
+    ("Rising senior preferred.", False),
+])
+def test_only_a_fixed_graduation_window_blocks(desc, blocks):
+    n, why = J.gates(desc, "New York, NY", *J.assess(desc))
+    assert ("fixed grad window" in why) is blocks
+
+
+# --------------------------------------------------------------------------
+# A title's head is the role. What follows is usually the team, product or
+# customer segment, so function words are matched against the head alone.
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("title", [
+    "Operations Associate, Starbucks Barista, Queens, #1025",
+    "Forklift Operations Associate, Richmond, CA",
+    "Seasonal Operations Associate - Distribution Center, Cherry Hill",
+    "Product Design Intern (Summer 2027)",
+    "2027 Tax Intern, New York City",
+    "Supply Chain Intern Summer 2027",
+    "EHS Intern (Summer 2027)",
+    "PhD GenAI Research Scientist Intern",
+    "2027 Summer Intern, MS/PhD, Software Engineer",
+    "Investment Analyst MBA Intern",
+    "2027 Early Career Industrial Engineer",
+    "New Grad 2027 - Aerodynamics Engineer I",
+    "Autonomy Engineer Intern, Computer Vision / Deep Learning",
+])
+def test_shift_work_wrong_function_and_higher_degrees_are_filtered(title):
+    lane, _ = J.classify({"title": title, "location": "New York, NY"})
+    assert lane is None
+
+
+@pytest.mark.parametrize("title", [
+    "Field Engineer (Developer Platform), Retail",
+    "Forward Deployed Engineer (FDE) - Communications, Media & Games",
+    "Solutions Engineer - Highway, Safety, and Transit",
+    "Forward Deployed Engineer Intern (HR Technology)",
+    "Trading Operations Analyst",
+    "Associate, Global Trading Operations",
+    "Technical Support Engineer, Triage & Discovery",
+    "Specialist, Market Operations",
+])
+def test_a_segment_in_the_tail_does_not_filter_the_role(title):
+    lane, _ = J.classify({"title": title, "location": "New York, NY"})
+    assert lane is not None, f"{title!r} was filtered but is reachable"

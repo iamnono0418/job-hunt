@@ -229,7 +229,8 @@ description rather than the title:
 | `quant` | a field list that includes business, finance, economics or "related field" |
 | `STEM` | a closed list of technical fields only — CS, data science, physics, maths, engineering |
 | `SQL` `Python` `Excel` | named in the posting |
-| `GRAD-DATE` | a campus pipeline gated on graduation year, not on a credential |
+| `GRAD-WINDOW` | states a graduation window you must fall inside. Counts as a blocker |
+| `enrolled` | requires current enrolment but names no window. Not a blocker |
 | `clearance-eligible` | must be *able to obtain* one — a US-person filter, not a blocker |
 | `CLEARANCE-HELD` | must already hold an active clearance — a blocker |
 
@@ -288,8 +289,24 @@ freely — `selftest` will tell you if you break the matcher.
   the rest. Without this, space and defense boards flood lane E with roles
   like "2027 Early Career Electrical Engineer" -- which state no years
   requirement, so they render green and reachable when they are neither.
+- **Wrong function excluded:** design, UX, tax, accounting, audit, treasury,
+  compensation, recruiting, HR, EHS, supply chain, procurement, marketing,
+  legal, retail. Lane E matches on the hiring pipeline, so without this it
+  returns every intern a company posts. Matched against the title's head only
+  -- the part before the first comma, dash or bracket -- because what follows
+  is usually the team or customer segment. "Field Engineer (Developer
+  Platform), Retail" is a field engineering role.
+- **Shift work excluded:** barista, forklift, driver, courier, picker, packer,
+  cashier, store associate, distribution centre, seasonal. Matched against the
+  whole title, because "Operations Associate, Starbucks Barista" names the work
+  in the tail.
+- **Higher degrees in the title excluded:** PhD, MBA, MS, master's, post-doc.
 - **Locations kept:** remote, US, NY, NJ, LA, CA, SF, Chicago, Austin, Boston,
   Miami, Greenwich, Stamford. Everything else dropped.
+- **Duplicates collapsed:** one row per company and title, with the rest
+  counted as extra locations. A requisition number is stripped first. A row you
+  saved or applied to is the one kept, so your own record cannot vanish into a
+  collapsed group.
 - **Junior flag:** titles containing junior, entry level, associate, analyst I,
   new grad, graduate, intern, apprentice, 2027, 2028 get highlighted.
 

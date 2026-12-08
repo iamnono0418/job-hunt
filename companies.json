@@ -1424,14 +1424,6 @@
     "roles_at_add": 102
   },
   {
-    "name": "gopuff",
-    "ats": "lever",
-    "token": "gopuff",
-    "lane": "D",
-    "verified": true,
-    "roles_at_add": 753
-  },
-  {
     "name": "includedhealth",
     "ats": "lever",
     "token": "includedhealth",
@@ -1504,14 +1496,6 @@
     "roles_at_add": 45
   },
   {
-    "name": "sweetgreen",
-    "ats": "greenhouse",
-    "token": "sweetgreen",
-    "lane": "D",
-    "verified": true,
-    "roles_at_add": 65
-  },
-  {
     "name": "ro",
     "ats": "lever",
     "token": "ro",
@@ -1558,5 +1542,125 @@
     "lane": "D",
     "verified": true,
     "roles_at_add": 34
+  },
+  {
+    "name": "nasdaq",
+    "ats": "greenhouse",
+    "token": "nasdaq",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 125
+  },
+  {
+    "name": "lightspeed",
+    "ats": "ashby",
+    "token": "lightspeed",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 9
+  },
+  {
+    "name": "apex",
+    "ats": "greenhouse",
+    "token": "apex",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 1
+  },
+  {
+    "name": "transmarketgroup",
+    "ats": "greenhouse",
+    "token": "transmarketgroup",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 17
+  },
+  {
+    "name": "chicagotrading",
+    "ats": "greenhouse",
+    "token": "chicagotrading",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 19
+  },
+  {
+    "name": "genevatrading",
+    "ats": "greenhouse",
+    "token": "genevatrading",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 11
+  },
+  {
+    "name": "dvtrading",
+    "ats": "greenhouse",
+    "token": "dvtrading",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 67
+  },
+  {
+    "name": "gsrmarkets",
+    "ats": "greenhouse",
+    "token": "gsrmarkets",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 8
+  },
+  {
+    "name": "amber",
+    "ats": "ashby",
+    "token": "amber",
+    "lane": "A",
+    "verified": true,
+    "roles_at_add": 26
+  },
+  {
+    "name": "blockchain",
+    "ats": "greenhouse",
+    "token": "blockchain",
+    "lane": "D",
+    "verified": true,
+    "roles_at_add": 37
+  },
+  {
+    "name": "bitpanda",
+    "ats": "greenhouse",
+    "token": "bitpanda",
+    "lane": "D",
+    "verified": true,
+    "roles_at_add": 25
+  },
+  {
+    "name": "swissborg",
+    "ats": "lever",
+    "token": "swissborg",
+    "lane": "D",
+    "verified": true,
+    "roles_at_add": 8
+  },
+  {
+    "name": "highnote",
+    "ats": "greenhouse",
+    "token": "highnote",
+    "lane": "B",
+    "verified": true,
+    "roles_at_add": 6
+  },
+  {
+    "name": "treasuryprime",
+    "ats": "greenhouse",
+    "token": "treasuryprime",
+    "lane": "B",
+    "verified": true,
+    "roles_at_add": 2
+  },
+  {
+    "name": "synctera",
+    "ats": "ashby",
+    "token": "synctera",
+    "lane": "B",
+    "verified": true,
+    "roles_at_add": 1
   }
 ]

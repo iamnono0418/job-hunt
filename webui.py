@@ -7,6 +7,7 @@ stream their output to the page, so the browser never hangs on a request.
 
 import argparse
 import json
+import re
 import socket
 import sqlite3
 import threading
@@ -97,6 +98,35 @@ def db():
     return conn
 
 
+# Companies post one role in many cities as many postings. Collapsing them
+# keeps one row and counts the rest, so a board with fifteen cities does not
+# push everything else off the screen. A store or requisition number is
+# removed first, since it makes otherwise identical titles unique.
+REQ_NUM = re.compile(r"\s*#\s*\d+")
+
+
+def dupe_key(company, title):
+    return company, REQ_NUM.sub("", title or "").strip(" ,-").lower()
+
+
+def collapse(rows):
+    """One row per (company, title). Counts the rest as extra locations."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(dupe_key(r["company"], r["title"]), []).append(r)
+    out = []
+    for group in groups.values():
+        # A row the user saved or applied to has to be the one that survives,
+        # or their own record disappears from the list.
+        group.sort(key=lambda r: (r["status"] is None, r["gates"], r["first_seen"]))
+        head = dict(group[0])
+        others = [r["location"] for r in group[1:] if r["location"]]
+        head["also"] = sorted(set(others) - {head["location"]})
+        head["dupes"] = len(group) - 1
+        out.append(head)
+    return out
+
+
 def roles_payload():
     conn = db()
     applied = {r["job_id"]: r["status"]
@@ -114,6 +144,7 @@ def roles_payload():
             "last_seen": (r["last_seen"] or "")[:10],
             "status": applied.get(r["job_id"]),
         })
+    out = collapse(out)
     last = conn.execute("SELECT MAX(ran_at) AS t FROM runs").fetchone()["t"]
     nboards = conn.execute(
         "SELECT COUNT(*) AS c FROM runs WHERE ran_at = ? AND status='ok'", (last,)
@@ -417,6 +448,7 @@ td.yr{white-space:nowrap;font-weight:700;font-size:.8rem;width:7rem;
 tr.dim{opacity:.42}
 td.co{white-space:nowrap;color:#555;font-size:.85rem;width:9rem;overflow:hidden;
   text-overflow:ellipsis;max-width:9rem}
+span.dupe{background:#eceff4;color:#555;border-radius:3px;padding:0 .25rem;font-size:.72rem}
 td.lo{white-space:nowrap;color:#777;font-size:.8rem;width:11rem;overflow:hidden;
   text-overflow:ellipsis;max-width:11rem}
 a{color:#1a5fb4;text-decoration:none}a:hover{text-decoration:underline}
@@ -560,7 +592,8 @@ function visible() {
     if (placeF === 'us' && !['us', 'us-remote'].includes(r.place)) return false;
     if (placeF === 'usplus' && !['us', 'us-remote', 'taiwan'].includes(r.place)) return false;
     if (q.length) {
-      const hay = (r.company + ' ' + r.title + ' ' + r.location + ' ' + r.skills).toLowerCase();
+      const hay = (r.company + ' ' + r.title + ' ' + r.location + ' '
+                   + (r.also || []).join(' ') + ' ' + r.skills).toLowerCase();
       if (!q.every(w => hay.includes(w))) return false;
     }
     return true;
@@ -600,7 +633,7 @@ function renderRoles() {
           ${r.status ? `<span class="pill${r.status === 'saved' ? ' sv' : ''}">${esc(r.status)}</span>` : ''}
           ${r.why ? `<div class="sk wy">blocked by: ${esc(r.why)}</div>` : ''}
           ${r.skills ? `<div class="sk">${esc(r.skills)}</div>` : ''}</td>
-        <td class="lo" title="${esc(r.location)}">${esc(r.location)}</td>
+        <td class="lo" title="${esc([r.location].concat(r.also||[]).join(' / '))}">${esc(r.location)}${r.dupes ? ` <span class="dupe">+${r.dupes}</span>` : ''}</td>
         <td class="act">${r.status
           ? `<button class="mini" data-un="${esc(r.job_id)}">undo</button>`
           : `<button class="mini" data-sv="${esc(r.job_id)}">save</button>

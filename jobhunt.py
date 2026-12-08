@@ -106,9 +106,65 @@ EXCLUDE_DISCIPLINE = re.compile(
       | firmware | embedded | asic | fpga | pcb | guidance | navigation
       | flight | launch | booster | propellant | battery | actuator | harness
       | cnc | fabrication | machining | hvacr?
+      | industrial | gnc | aerodynamic\w* | reliability | nde
+      | certification | mechanisms | autonomy | perception
+      | computer\s*vision | deep\s*learning | robotics
       )\b
     """,
     re.I | re.X,
+)
+
+# Functions outside the lanes this list is built for. Lane E matches on the
+# hiring pipeline, so without this it returns every intern a company posts --
+# tax, design, EHS, recruiting -- none of which lead where the others do.
+EXCLUDE_FUNCTION = re.compile(
+    r"""
+      \b(
+        ux | ui\b | product\s*design\w* | industrial\s*design\w*
+      | graphic | brand | marketing | communications | content
+      | tax | accounting | audit\w* | treasury | payroll
+      | compensation | total\s*rewards | benefits | recruit\w*
+      | people\s*(operations|partner|analytics) | human\s*resources | \bhr\b
+      | talent | ehs | safety | janitorial | facilities
+      | supply\s*chain | procurement | sourcing | logistics | warehouse
+      | library\s*science | paralegal | retail
+      )\b
+    """,
+    re.I | re.X,
+)
+
+# A title's head is the role; whatever follows a comma, dash or bracket is
+# usually the team, product or customer segment. "Field Engineer (Developer
+# Platform), Retail" is a field engineering role, and "Forward Deployed
+# Engineer - Communications, Media" is not a communications job, so function
+# words are matched against the head alone. Shift-work words are matched
+# against the whole title, because "Operations Associate, Starbucks Barista"
+# names the actual work in the tail.
+TITLE_HEAD_SPLIT = re.compile(r"\s*[,(\[]|\s+[-\u2013\u2014]\s+")
+
+
+def title_head(title):
+    return TITLE_HEAD_SPLIT.split(title or "", 1)[0].strip()
+
+
+# Shift and hourly retail work. Delivery and convenience companies post these
+# under "Operations Associate", which otherwise matches lane D.
+EXCLUDE_SHIFT_WORK = re.compile(
+    r"""
+      \b(
+        barista | forklift | driver | courier | picker | packer | stocker
+      | cashier | store\s*associate | shift\s*(lead|supervisor)
+      | distribution\s*cent(er|re) | fulfillment\s*cent(er|re)
+      | seasonal | crew\s*member | dishwasher | server | bartender
+      )\b
+    """,
+    re.I | re.X,
+)
+
+# Credentials above this candidate's reach, stated in the title.
+EXCLUDE_DEGREE_TITLE = re.compile(
+    r"\b(ph\.?d|mba|m\.?s\.?|masters?|doctoral|post\s*doc\w*)\b|\bMS/",
+    re.I,
 )
 
 # Seniority above this candidate's reach. Checked before title match.
@@ -388,11 +444,21 @@ CLEARANCE_OBTAIN_RX = re.compile(
     re.I,
 )
 CLEARANCE_RX = re.compile(r"security clearance|\bts/sci\b|\bsecret\b.{0,20}clearance", re.I)
-# Campus pipelines gate on a graduation date rather than a credential.
-GRAD_RX = re.compile(
-    r"graduat\w*\s+(?:between|in|by)\s+\w|must be (?:pursuing|enrolled)|"
-    r"currently enrolled|rising (?:junior|senior)|undergraduate students|"
-    r"class of 20\d\d|graduating in 20\d\d",
+# Campus pipelines gate on a graduation date rather than a credential. These
+# split the same way the clearance patterns do, because the two cases differ.
+# A stated graduation window is a date you either have or do not have. Being
+# enrolled is a status, and a self-paced program satisfies it.
+GRAD_WINDOW_RX = re.compile(
+    r"graduat\w*\s+(?:between|in|by|no later than)\s+"
+    r"(?:\w+\s+)?(?:20\d\d|[A-Z][a-z]+)|"
+    r"class of 20\d\d|graduating in 20\d\d|"
+    r"expected graduation date (?:of |between )?\w|"
+    r"(?:degree|graduation) (?:completion )?(?:date )?between",
+    re.I,
+)
+ENROLLED_RX = re.compile(
+    r"must be (?:pursuing|enrolled)|currently enrolled|"
+    r"rising (?:junior|senior)|undergraduate students|actively enrolled",
     re.I,
 )
 
@@ -444,8 +510,10 @@ def assess(desc):
             degree = "deg:STEM"
 
     skills = [name for name, rx in SKILL_RX.items() if rx.search(desc)]
-    if GRAD_RX.search(desc):
-        skills.append("GRAD-DATE")
+    if GRAD_WINDOW_RX.search(desc):
+        skills.append("GRAD-WINDOW")
+    elif ENROLLED_RX.search(desc):
+        skills.append("enrolled")
     if CLEARANCE_RX.search(desc) or CLEARANCE_OBTAIN_RX.search(desc):
         if CLEARANCE_HELD_RX.search(desc) and not CLEARANCE_OBTAIN_RX.search(desc):
             skills.append("CLEARANCE-HELD")
@@ -560,7 +628,7 @@ def salary_floor(desc):
 
 
 def gates(desc, location, years, degree, skills, max_years=1):
-    """Count the hard blockers, and name them. 0 = apply, 1 = stretch, 2+ = skip."""
+    """Count the blockers this posting states, and name them."""
     desc = desc or ""
     reasons = []
 
@@ -570,15 +638,16 @@ def gates(desc, location, years, degree, skills, max_years=1):
         reasons.append("STEM degree")
     if "CLEARANCE-HELD" in (skills or ""):
         reasons.append("needs held clearance")
+    if "GRAD-WINDOW" in (skills or ""):
+        reasons.append("fixed grad window")
 
     where = place(location, desc)
     if where == "intl":
         reasons.append("non-US")
 
-    # Deliberately no "seniority wording" gate. "extensive", "proven",
-    # "demonstrated" and "deep" appear throughout junior postings too
-    # ("demonstrated interest in", "proven ability to learn"), so it blocked
-    # reachable roles. A hidden role is invisible; a bad one costs a glance.
+    # No gate on seniority wording. "extensive", "proven", "demonstrated" and
+    # "deep" appear in junior postings too ("demonstrated interest in",
+    # "proven ability to learn"), so gating on them blocked reachable roles.
 
     floor = salary_floor(desc)
     if floor and floor >= 150_000:
@@ -606,6 +675,12 @@ def classify(job):
     if EXCLUDE_TITLE.search(title):
         return None, False
     if EXCLUDE_DISCIPLINE.search(title):
+        return None, False
+    if EXCLUDE_FUNCTION.search(title_head(title)):
+        return None, False
+    if EXCLUDE_SHIFT_WORK.search(title):
+        return None, False
+    if EXCLUDE_DEGREE_TITLE.search(title):
         return None, False
     if not LOCATION_OK.search(job["location"] or ""):
         return None, False
@@ -671,7 +746,7 @@ CREATE INDEX IF NOT EXISTS idx_app_status ON applications(status);
 STATUSES = ["saved", "applied", "responded", "screen", "interview", "onsite",
             "offer", "rejected", "ghosted", "closed", "withdrawn"]
 # "saved" is a shortlist, not an application: it is excluded from the response
-# rate so the denominator stays honest.
+# rate, so it measures only roles actually sent.
 
 
 def connect():
@@ -1477,7 +1552,7 @@ ASSESS_CASES = [
     ("A bachelor's degree preferred but not required. One to three years of "
      "experience in DFS preferred but not required.", (None, "deg?", "")),
     ("Knowledge of Python/SQL/Excel. Undergraduate students graduating between "
-     "December 2027 and June 2028.", (None, "", "SQL Python Excel GRAD-DATE")),
+     "December 2027 and June 2028.", (None, "", "SQL Python Excel GRAD-WINDOW")),
     ("Unlimited PTO. After 5 years you get a sabbatical. 401(k) matching.", (None, "", "")),
     # "maintain" without "active/current" is eligibility, which a US citizen clears
     ("Must maintain a U.S. Secret security clearance. 3+ years of experience in "
